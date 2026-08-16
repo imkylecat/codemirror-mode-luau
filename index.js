@@ -1,7 +1,7 @@
 import CodeMirror from "codemirror";
 
 CodeMirror.defineMode("luau", function () {
-    const keywords = /\b(function|export|type|end|if|then|else|elseif|while|do|for|in|repeat|until|return|local|not|and|or)\b/;
+    const keywords = /\b(function|export|type|end|if|then|else|elseif|while|do|for|in|repeat|until|return|local|const|not|and|or)\b/;
     const globals = /\b(print|math|table|string|coroutine|Vector2|Vector3|UDim|UDim2|os|buffer|io|debug|package|require|_G|shared|game|pairs|ipairs|setmetatable|getmetatable|newproxy)\b/;
 
     function longComment(stream, state) {
