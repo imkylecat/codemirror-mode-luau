@@ -265,7 +265,7 @@ CodeMirror.defineMode("luau", (config): LuauMode => ({
         type: null,
     }),
 
-    token(stream, state) {
+    token(stream, state): Style {
         if (state.tokenize) return state.tokenize(stream, state);
         if (stream.eatSpace()) return null;
 
