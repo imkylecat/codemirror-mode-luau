@@ -1,6 +1,0 @@
-@import "codemirror/lib/codemirror.css";
-
-.CodeMirror {
-    height: auto;
-    border: 1px solid #ddd;
-}

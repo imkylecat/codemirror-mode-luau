@@ -5,7 +5,7 @@
     "": {
       "name": "codemirror-mode-luau",
       "devDependencies": {
-        "@types/codemirror": "^5",
+        "@types/codemirror": "^5.60.18",
         "codemirror": "^5.65.21",
         "oxfmt": "^0.84.0",
         "typescript": "^7.1.2",

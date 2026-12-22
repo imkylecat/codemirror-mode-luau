@@ -1,20 +1,18 @@
 {
     "name": "codemirror-mode-luau",
     "version": "1.0.10",
-    "description": "",
+    "description": "Luau syntax highlighting and indentation for CodeMirror 5",
     "main": "dist/index.js",
     "types": "index.d.ts",
     "keywords": [
         "lua",
         "luau",
-        "codemirror"
+        "codemirror",
+        "codemirror-mode"
     ],
     "scripts": {
-        "dev": "bun ./demo/index.html",
         "build": "bun build src/index.ts --outfile dist/index.js --format cjs --minify --external codemirror",
-        "format": "oxfmt",
-        "typecheck": "tsc",
-        "prepack": "bun run typecheck && bun run build"
+        "format": "oxfmt"
     },
     "repository": {
         "type": "git",
@@ -34,7 +32,7 @@
         "codemirror": "^5.0.0"
     },
     "devDependencies": {
-        "@types/codemirror": "^5",
+        "@types/codemirror": "^5.60.18",
         "codemirror": "^5.65.21",
         "oxfmt": "^0.84.0",
         "typescript": "^7.1.2"
