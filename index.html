@@ -125,7 +125,65 @@ end
 @attribute1 @attribute2 @attribute3 @attribute4 @attribute5
 local function example()
 end
-        </textarea>
+
+--=> const
+
+const frozen = 1
+const typedFrozen: number = 1
+
+--=> Numbers
+
+local hex = 0xFF_FF
+local binary = 0b1010
+local exponent = 1_000_000.5e-3
+local leadingDot = .5
+
+--=> Long strings and levelled long comments
+
+local longString = [[line one
+line two]]
+local levelled = [==[contains ]] safely]==]
+
+--[==[
+    contains ]] safely
+]==]
+
+--=> nil, break, continue
+
+for i = 1, 10 do
+    if i % 2 == 0 then
+        continue
+    elseif i == 9 then
+        break
+    end
+end
+
+local nothing = nil
+
+--=> Type assertions and function types
+
+local asserted = nothing :: number
+type Callback = (number, string) -> boolean
+
+--=> Compound assignment and varargs
+
+local acc = 0
+acc //= 2
+acc ^= 2
+acc %= 2
+
+local text = "a"
+text ..= "b"
+
+local function variadic(...)
+    return select("#", ...)
+end
+
+--=> Field access never reads as a keyword
+
+local reserved = {}
+print(reserved.type, reserved.print)
+</textarea>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.20/codemirror.min.js"></script>
         <script src="./index.js"></script>
         <script>
