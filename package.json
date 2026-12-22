@@ -11,9 +11,10 @@
     ],
     "scripts": {
         "dev": "bun ./demo/index.html",
-        "build": "bun build src/index.js --outfile dist/index.js --format cjs --minify --external codemirror",
+        "build": "bun build src/index.ts --outfile dist/index.js --format cjs --minify --external codemirror",
         "format": "oxfmt",
-        "prepack": "bun run build"
+        "typecheck": "tsc",
+        "prepack": "bun run typecheck && bun run build"
     },
     "repository": {
         "type": "git",
@@ -33,7 +34,9 @@
         "codemirror": "^5.0.0"
     },
     "devDependencies": {
+        "@types/codemirror": "^5",
         "codemirror": "^5.65.21",
-        "oxfmt": "^0.84.0"
+        "oxfmt": "^0.84.0",
+        "typescript": "^7.1.2"
     }
 }

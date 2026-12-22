@@ -1,4 +1,4 @@
-import CodeMirror from "codemirror";
+import CodeMirror, { type StringStream } from "codemirror";
 
 // Token styles follow the conventions of CodeMirror's own modes, mainly javascript.js:
 //
@@ -15,7 +15,111 @@ import CodeMirror from "codemirror";
 //
 // Punctuation is left unstyled.
 
-const wordSet = (words) => new Set(words.split(" "));
+type Style =
+    | "atom"
+    | "builtin"
+    | "comment"
+    | "def"
+    | "error"
+    | "keyword"
+    | "meta"
+    | "number"
+    | "operator"
+    | "property"
+    | "string"
+    | "string-2"
+    | "type"
+    | "variable"
+    | "variable-2"
+    | null;
+
+type Block =
+    | "module"
+    | "interpolation"
+    | "function"
+    | "class"
+    | "if"
+    | "do"
+    | "repeat";
+type Bracket = "(" | "[" | "{";
+type TypeBracket = `type${Bracket | "<"}`;
+type ContextType =
+    | Block
+    | Bracket
+    | TypeBracket
+    | "@["
+    | "params"
+    | "for"
+    | "while"
+    | "until"
+    | "ifexpr";
+
+// The role of the next name or symbol, where position decides it.
+type Expect =
+    | "member"
+    | "library"
+    | "libraryMember"
+    | "condition"
+    | "export"
+    | "local"
+    | "localEnd"
+    | "param"
+    | "for"
+    | "annotation"
+    | "typeName"
+    | "typeHead"
+    | "functionName"
+    | "functionPath"
+    | "functionHead"
+    | "className"
+    | "classHead"
+    | "field"
+    | null;
+
+// Progress through a type expression, see tokenType.
+type TypeProgress = "operand" | "typeof" | "complete" | null;
+
+// Contexts and name lists are immutable linked lists: CodeMirror snapshots the state with a
+// shallow copy, so changing one in place would corrupt the snapshots of earlier lines.
+
+interface NameList {
+    readonly name: string;
+    readonly next: NameList | null;
+}
+
+interface Context {
+    readonly type: ContextType;
+    readonly prev: Context | null;
+    readonly depth: number;
+    /** Names in scope. */
+    readonly vars: NameList | null;
+    /** Names declared by a statement that is still being read. */
+    readonly pending: NameList | null;
+    /** Whether a function is declared as a local. */
+    readonly isLocal?: boolean;
+    /** Values of the state to restore when a bracket closes. */
+    readonly operand?: boolean;
+    readonly expect?: Expect;
+    readonly resume?: TypeProgress;
+}
+
+type ContextProps = Partial<Omit<Context, "type" | "depth">>;
+
+type Tokenizer = (stream: StringStream, state: State) => Style;
+
+interface State {
+    basecol: number;
+    /** Tokenizer for a string or comment that spans lines. */
+    tokenize: Tokenizer | null;
+    context: Context;
+    expect: Expect;
+    /** Whether the next token has to start an expression. */
+    operand: boolean;
+    type: TypeProgress;
+}
+
+const wordSet = (words: string): ReadonlySet<string | null> =>
+    new Set(words.split(" "));
 
 const ATOMS = wordSet("true false nil");
 const RESERVED = wordSet(
@@ -57,32 +161,43 @@ const OPENERS = {
     "]": wordSet("[ @["),
     "}": wordSet("{"),
 };
-const TYPE_OPENERS = { ")": "type(", "]": "type[", "}": "type{", ">": "type<" };
+const TYPE_OPENERS: Record<string, TypeBracket> = {
+    ")": "type(",
+    "]": "type[",
+    "}": "type{",
+    ">": "type<",
+};
 
-// Contexts and name lists are immutable linked lists: CodeMirror snapshots the state with a
-// shallow copy, so changing one in place would corrupt the snapshots of earlier lines.
-
-function pushContext(state, type, props) {
+function pushContext(
+    state: State,
+    type: ContextType,
+    props?: ContextProps,
+): void {
     const prev = state.context;
     state.context = {
         type,
         prev,
         depth: prev.depth + (UNINDENTED.has(type) ? 0 : 1),
-        vars: null, // names in scope
-        pending: null, // names declared by a statement that is still being read
+        vars: null,
+        pending: null,
         ...props,
     };
 }
 
-function popContext(state) {
-    state.context = state.context.prev;
+// The module context is the only one without a parent, and it is never popped.
+function parentOf(context: Context): Context {
+    return context.prev ?? context;
 }
 
-function updateContext(state, props) {
+function popContext(state: State): void {
+    state.context = parentOf(state.context);
+}
+
+function updateContext(state: State, props: ContextProps): void {
     state.context = { ...state.context, ...props };
 }
 
-function unwindTo(state, ...types) {
+function unwindTo(state: State, ...types: ContextType[]): void {
     while (
         !BLOCKS.has(state.context.type) &&
         !types.includes(state.context.type)
@@ -90,67 +205,84 @@ function unwindTo(state, ...types) {
         popContext(state);
 }
 
-function addNames(list, names) {
+function addNames(
+    list: NameList | null,
+    names: NameList | null,
+): NameList | null {
     for (; names; names = names.next) list = { name: names.name, next: list };
     return list;
 }
 
-function declare(state, name) {
+function declare(state: State, name: string): void {
     updateContext(state, { pending: { name, next: state.context.pending } });
 }
 
-function declareInParent(state, name) {
-    const { prev } = state.context;
+function declareInParent(state: State, name: string): void {
+    const prev = parentOf(state.context);
     updateContext(state, {
         prev: { ...prev, vars: { name, next: prev.vars } },
     });
 }
 
-function commitPending(state) {
+function commitPending(state: State): void {
     const { vars, pending } = state.context;
     if (pending)
         updateContext(state, { vars: addNames(vars, pending), pending: null });
 }
 
-function isInScope(state, name) {
-    for (let context = state.context; context; context = context.prev)
+function isInScope(state: State, name: string): boolean {
+    for (
+        let context: Context | null = state.context;
+        context;
+        context = context.prev
+    )
         for (let v = context.vars; v; v = v.next)
             if (v.name === name) return true;
     return false;
 }
 
-function resolve(state, name) {
+function resolve(state: State, name: string): Style {
     if (isInScope(state, name)) return "variable-2";
     return BUILTINS.has(name) || LIBRARIES.has(name) ? "builtin" : "variable";
 }
 
-function beginOperand(state) {
+function beginOperand(state: State): void {
     state.expect = null;
     state.operand = true;
 }
 
-function endOperand(state) {
+function endOperand(state: State): void {
     state.expect = null;
     state.operand = false;
 }
 
-function beginCondition(state) {
+function beginCondition(state: State): void {
     state.expect = "condition";
     state.operand = true;
 }
 
 // A local only comes into scope after its own statement: in `local x = x`, the second x is
 // not the one being declared.
-function startStatement(state) {
+function startStatement(state: State): void {
     unwindTo(state);
     commitPending(state);
     endOperand(state);
 }
 
-function tokenString(quote) {
-    return function (stream, state) {
+// Runs a tokenizer that stays active on the following lines until it clears `state.tokenize`.
+function enter(
+    tokenizer: Tokenizer,
+    stream: StringStream,
+    state: State,
+): Style {
+    state.tokenize = tokenizer;
+    return tokenizer(stream, state);
+}
+
+function tokenString(quote: string): Tokenizer {
+    return (stream, state) => {
         state.tokenize = null;
-        let ch;
+        let ch: string | null;
         while ((ch = stream.next())) {
             if (ch === quote) break;
             if (ch !== "\\") continue;
@@ -163,9 +295,9 @@ function tokenString(quote) {
     };
 }
 
-function tokenLongBracket(level, style) {
+function tokenLongBracket(level: number, style: Style): Tokenizer {
     const closing = "]" + "=".repeat(level) + "]";
-    return function (stream, state) {
+    return (stream, state) => {
         if (stream.skipTo(closing)) {
             stream.match(closing);
             state.tokenize = null;
@@ -176,18 +308,16 @@ function tokenLongBracket(level, style) {
     };
 }
 
-function startString(stream, state) {
-    const opening = stream.match(/^(?:["']|\[(=*)\[)/);
-    if (!opening) return false;
-    const [quote, level] = opening;
-    state.tokenize =
-        level === undefined
-            ? tokenString(quote)
-            : tokenLongBracket(level.length, "string");
-    return true;
+function startString(stream: StringStream): Tokenizer | null {
+    const opening = stream.match(/^(?:(["'])|\[(=*)\[)/);
+    if (!opening) return null;
+    const [, quote, level = ""] = opening;
+    return quote
+        ? tokenString(quote)
+        : tokenLongBracket(level.length, "string");
 }
 
-function tokenInterpolatedString(stream, state) {
+function tokenInterpolatedString(stream: StringStream, state: State): Style {
     while (!stream.eol()) {
         if (stream.match(/^\\(?:u\{[^}]*\}|.)/)) continue;
         const ch = stream.next();
@@ -206,15 +336,18 @@ function tokenInterpolatedString(stream, state) {
     return "string-2";
 }
 
-function tokenBase(stream, state) {
+function tokenBase(stream: StringStream, state: State): Style {
     const comment = stream.match(/^--(?:\[(=*)\[)?/);
     if (comment) {
         if (comment[1] === undefined) {
             stream.skipToEnd();
             return "comment";
         }
-        state.tokenize = tokenLongBracket(comment[1].length, "comment");
-        return state.tokenize(stream, state);
+        return enter(
+            tokenLongBracket(comment[1].length, "comment"),
+            stream,
+            state,
+        );
     }
 
     if (state.type) {
@@ -226,7 +359,7 @@ function tokenBase(stream, state) {
     return tokenValue(stream, state);
 }
 
-function tokenValue(stream, state) {
+function tokenValue(stream: StringStream, state: State): Style {
     if (stream.match(IDENTIFIER)) return tokenWord(stream, state);
 
     if (stream.match(NUMBER)) {
@@ -234,15 +367,13 @@ function tokenValue(stream, state) {
         return "number";
     }
 
-    if (startString(stream, state)) {
+    const string = startString(stream);
+    if (string) {
         endOperand(state);
-        return state.tokenize(stream, state);
+        return enter(string, stream, state);
     }
 
-    if (stream.eat("`")) {
-        state.tokenize = tokenInterpolatedString;
-        return state.tokenize(stream, state);
-    }
+    if (stream.eat("`")) return enter(tokenInterpolatedString, stream, state);
 
     if (stream.match("@[")) {
         pushContext(state, "@[", { operand: state.operand });
@@ -274,7 +405,7 @@ function tokenValue(stream, state) {
     return tokenPunctuation(stream.next(), state);
 }
 
-function tokenWord(stream, state) {
+function tokenWord(stream: StringStream, state: State): Style {
     const word = stream.current();
 
     if (ATOMS.has(word)) {
@@ -330,18 +461,20 @@ function tokenWord(stream, state) {
 }
 
 // These are ordinary names unless their position and the word after them say otherwise.
-function isContextualKeyword(stream, state) {
+function isContextualKeyword(stream: StringStream, state: State): boolean {
     const { expect, operand } = state;
     const word = stream.current();
-    const next = stream.match(/^\s+([a-zA-Z_]\w*)/, false)?.[1];
+    const next = stream.match(/^\s+([a-zA-Z_]\w*)/, false)?.[1] ?? null;
+    const isBeforeName = next !== null;
 
     // `if const x = f() then`
     if (expect === "condition")
-        return word === "const" && next && !RESERVED.has(next);
+        return word === "const" && isBeforeName && !RESERVED.has(next);
     // `local class Point`, as opposed to `local class = 1`
     if (expect === "local")
         return (
-            (word === "class" && next) || (word === "open" && next === "class")
+            (word === "class" && isBeforeName) ||
+            (word === "open" && next === "class")
         );
     if (operand || NAMING.has(expect)) return false;
 
@@ -350,21 +483,24 @@ function isContextualKeyword(stream, state) {
         case "const":
         case "export":
         case "type":
-            return next;
+            return isBeforeName;
         case "open":
             return next === "class";
         case "extends":
-            return next && expect === "classHead";
+            return isBeforeName && expect === "classHead";
         case "private":
         case "public":
-            return next && state.context.type === "class";
+            return isBeforeName && state.context.type === "class";
         case "continue":
-            return next || stream.match(/^\s*(?:$|;|--)/, false);
+            return (
+                isBeforeName || stream.match(/^\s*(?:$|;|--)/, false) !== null
+            );
+        default:
+            return false;
     }
-    return false;
 }
 
-function tokenKeyword(word, state) {
+function tokenKeyword(word: string, state: State): Style {
     switch (word) {
         case "local":
         case "const":
@@ -509,7 +645,7 @@ function tokenKeyword(word, state) {
 }
 
 // In `function a.b:c()`, only the last segment is being defined.
-function tokenFunctionName(stream, state) {
+function tokenFunctionName(stream: StringStream, state: State): Style {
     const name = stream.current();
 
     if (stream.match(/^\s*[.:]/, false)) {
@@ -524,7 +660,7 @@ function tokenFunctionName(stream, state) {
     return "def";
 }
 
-function tokenOperator(stream, state) {
+function tokenOperator(stream: StringStream, state: State): Style {
     const operator = stream.current();
     const isHead =
         state.expect === "functionHead" || state.expect === "typeHead";
@@ -541,7 +677,7 @@ function tokenOperator(stream, state) {
     return "operator";
 }
 
-function tokenPunctuation(ch, state) {
+function tokenPunctuation(ch: string | null, state: State): Style {
     switch (ch) {
         case ".":
             if (state.expect === "library") state.expect = "libraryMember";
@@ -590,7 +726,7 @@ function tokenPunctuation(ch, state) {
     return null;
 }
 
-function tokenColon(state) {
+function tokenColon(state: State): void {
     switch (state.expect) {
         case "localEnd":
         case "param":
@@ -611,23 +747,23 @@ function tokenColon(state) {
     }
 }
 
-function closeBracket(ch, state) {
+function closeBracket(ch: keyof typeof OPENERS, state: State): Style {
     let context = state.context;
     while (!BLOCKS.has(context.type) && !OPENERS[ch].has(context.type))
-        context = context.prev;
+        context = parentOf(context);
 
     if (context.type === "interpolation" && ch === "}") {
-        state.context = context.prev;
+        state.context = parentOf(context);
         state.tokenize = tokenInterpolatedString;
         return "string-2";
     }
     if (BLOCKS.has(context.type)) return null; // unmatched
 
-    state.context = context.prev;
+    state.context = parentOf(context);
     endOperand(state);
 
     if (context.type === "@[") {
-        state.operand = context.operand;
+        state.operand = context.operand ?? false;
         return "meta";
     }
     if (context.type === "params") {
@@ -637,7 +773,7 @@ function closeBracket(ch, state) {
         state.expect = "annotation";
     } else if (context.resume) {
         state.type = context.resume;
-        state.expect = context.expect;
+        state.expect = context.expect ?? null;
     }
     return null;
 }
@@ -645,7 +781,7 @@ function closeBracket(ch, state) {
 // `state.type` is "operand" where a type is required and "complete" once there is one. A
 // complete type outside brackets ends at the first token that cannot extend it, which is
 // reported by returning undefined.
-function tokenType(stream, state) {
+function tokenType(stream: StringStream, state: State): Style | undefined {
     const isNested = TYPE_BRACKETS.has(state.context.type);
     const canStart = isNested || state.type !== "complete";
 
@@ -656,9 +792,10 @@ function tokenType(stream, state) {
         return tokenTypeWord(stream, state);
     }
 
-    if (canStart && startString(stream, state)) {
+    const string = canStart && startString(stream);
+    if (string) {
         state.type = "complete";
-        return state.tokenize(stream, state);
+        return enter(string, stream, state);
     }
 
     if (stream.match("...")) return "meta";
@@ -688,7 +825,7 @@ function tokenType(stream, state) {
     }
 
     if (canStart && stream.match(/^[([{]/)) {
-        const bracket = stream.current();
+        const bracket = stream.current() as Bracket;
         if (state.type === "typeof") {
             pushContext(state, bracket, {
                 resume: "complete",
@@ -697,7 +834,7 @@ function tokenType(stream, state) {
             state.type = null;
             beginOperand(state);
         } else {
-            pushContext(state, "type" + bracket, { resume: "complete" });
+            pushContext(state, `type${bracket}`, { resume: "complete" });
             state.type = "operand";
         }
         return null;
@@ -710,8 +847,8 @@ function tokenType(stream, state) {
         return stream.current() === "=" ? "operator" : null;
     }
 
-    if (TYPE_OPENERS[stream.peek()] === state.context.type) {
-        state.type = state.context.resume;
+    if (TYPE_OPENERS[stream.peek() ?? ""] === state.context.type) {
+        state.type = state.context.resume ?? null;
         popContext(state);
         return stream.next() === ">" ? "operator" : null;
     }
@@ -719,7 +856,7 @@ function tokenType(stream, state) {
     return undefined;
 }
 
-function tokenTypeWord(stream, state) {
+function tokenTypeWord(stream: StringStream, state: State): Style {
     const word = stream.current();
     const { type } = state.context;
 
@@ -747,39 +884,43 @@ function tokenTypeWord(stream, state) {
     return "type";
 }
 
-function leaveType(state) {
+function leaveType(state: State): void {
     while (TYPE_BRACKETS.has(state.context.type)) popContext(state);
     state.type = null;
 }
 
-CodeMirror.defineMode("luau", function (config) {
+// The published types do not know `electricInput` or the argument of `startState`.
+interface LuauMode extends CodeMirror.Mode<State> {
+    startState: (basecol?: number) => State;
+    electricInput: RegExp;
+}
+
+CodeMirror.defineMode("luau", (config): LuauMode => {
     const indentUnit = config.indentUnit || 4;
 
     return {
-        startState: function (basecol) {
-            return {
-                basecol: basecol || 0,
-                tokenize: null, // tokenizer for a string or comment that spans lines
-                context: {
-                    type: "module",
-                    prev: null,
-                    depth: 0,
-                    vars: null,
-                    pending: null,
-                },
-                expect: null, // the role of the next name or symbol, where position decides it
-                operand: false, // whether the next token has to start an expression
-                type: null, // progress through a type expression, see tokenType
-            };
-        },
+        startState: (basecol = 0) => ({
+            basecol,
+            tokenize: null,
+            context: {
+                type: "module",
+                prev: null,
+                depth: 0,
+                vars: null,
+                pending: null,
+            },
+            expect: null,
+            operand: false,
+            type: null,
+        }),
 
-        token: function (stream, state) {
+        token(stream, state) {
             if (state.tokenize) return state.tokenize(stream, state);
             if (stream.eatSpace()) return null;
             return tokenBase(stream, state);
         },
 
-        indent: function (state, textAfter) {
+        indent(state, textAfter) {
             const closing = /^\s*(?:(?:end|until|else|elseif)\b|\)|\})/.test(
                 textAfter,
             );
