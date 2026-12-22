@@ -19,10 +19,10 @@ const wordSet = (words) => new Set(words.split(" "));
 
 const ATOMS = wordSet("true false nil");
 const RESERVED = wordSet(
-    "and break do else elseif end for function if in local not or repeat return then until while"
+    "and break do else elseif end for function if in local not or repeat return then until while",
 );
 const LIBRARIES = wordSet(
-    "bit32 buffer class coroutine debug io math os package string table task types utf8 vector"
+    "bit32 buffer class coroutine debug io math os package string table task types utf8 vector",
 );
 const BUILTINS = wordSet(
     "_G _VERSION assert collectgarbage error gcinfo getfenv getmetatable ipairs loadstring newproxy " +
@@ -33,11 +33,13 @@ const BUILTINS = wordSet(
         "DockWidgetPluginGuiInfo Enum Faces Font Instance NumberRange NumberSequence " +
         "NumberSequenceKeypoint OverlapParams Path2DControlPoint PathWaypoint PhysicalProperties " +
         "Random Ray RaycastParams Rect Region3 Region3int16 SharedTable TweenInfo UDim UDim2 " +
-        "Vector2 Vector2int16 Vector3 Vector3int16"
+        "Vector2 Vector2int16 Vector3 Vector3int16",
 );
 
 // Values of `state.expect` that make the next word a name, whatever it is.
-const NAMING = wordSet("member libraryMember param for typeName functionName functionPath className field");
+const NAMING = wordSet(
+    "member libraryMember param for typeName functionName functionPath className field",
+);
 
 const IDENTIFIER = /^[a-zA-Z_]\w*/;
 const NUMBER =
@@ -50,7 +52,11 @@ const UNCLOSABLE = wordSet("module interpolation");
 const TYPE_BRACKETS = wordSet("type( type[ type{ type<");
 const UNINDENTED = wordSet("interpolation for while until ifexpr type<");
 
-const OPENERS = { ")": wordSet("( params"), "]": wordSet("[ @["), "}": wordSet("{") };
+const OPENERS = {
+    ")": wordSet("( params"),
+    "]": wordSet("[ @["),
+    "}": wordSet("{"),
+};
 const TYPE_OPENERS = { ")": "type(", "]": "type[", "}": "type{", ">": "type<" };
 
 // Contexts and name lists are immutable linked lists: CodeMirror snapshots the state with a
@@ -77,7 +83,11 @@ function updateContext(state, props) {
 }
 
 function unwindTo(state, ...types) {
-    while (!BLOCKS.has(state.context.type) && !types.includes(state.context.type)) popContext(state);
+    while (
+        !BLOCKS.has(state.context.type) &&
+        !types.includes(state.context.type)
+    )
+        popContext(state);
 }
 
 function addNames(list, names) {
@@ -91,17 +101,21 @@ function declare(state, name) {
 
 function declareInParent(state, name) {
     const { prev } = state.context;
-    updateContext(state, { prev: { ...prev, vars: { name, next: prev.vars } } });
+    updateContext(state, {
+        prev: { ...prev, vars: { name, next: prev.vars } },
+    });
 }
 
 function commitPending(state) {
     const { vars, pending } = state.context;
-    if (pending) updateContext(state, { vars: addNames(vars, pending), pending: null });
+    if (pending)
+        updateContext(state, { vars: addNames(vars, pending), pending: null });
 }
 
 function isInScope(state, name) {
     for (let context = state.context; context; context = context.prev)
-        for (let v = context.vars; v; v = v.next) if (v.name === name) return true;
+        for (let v = context.vars; v; v = v.next)
+            if (v.name === name) return true;
     return false;
 }
 
@@ -142,7 +156,8 @@ function tokenString(quote) {
             if (ch !== "\\") continue;
             const escaped = stream.next();
             // A `\` or `\z` at the end of the line continues the string on the next one.
-            if (stream.eol() && (!escaped || escaped === "z")) state.tokenize = tokenString(quote);
+            if (stream.eol() && (!escaped || escaped === "z"))
+                state.tokenize = tokenString(quote);
         }
         return "string";
     };
@@ -166,7 +181,9 @@ function startString(stream, state) {
     if (!opening) return false;
     const [quote, level] = opening;
     state.tokenize =
-        level === undefined ? tokenString(quote) : tokenLongBracket(level.length, "string");
+        level === undefined
+            ? tokenString(quote)
+            : tokenLongBracket(level.length, "string");
     return true;
 }
 
@@ -304,7 +321,8 @@ function tokenWord(stream, state) {
         return "property";
     }
 
-    if (!state.operand && (BLOCKS.has(type) || type === "until")) startStatement(state);
+    if (!state.operand && (BLOCKS.has(type) || type === "until"))
+        startStatement(state);
     endOperand(state);
     const style = resolve(state, word);
     if (style === "builtin" && LIBRARIES.has(word)) state.expect = "library";
@@ -318,9 +336,13 @@ function isContextualKeyword(stream, state) {
     const next = stream.match(/^\s+([a-zA-Z_]\w*)/, false)?.[1];
 
     // `if const x = f() then`
-    if (expect === "condition") return word === "const" && next && !RESERVED.has(next);
+    if (expect === "condition")
+        return word === "const" && next && !RESERVED.has(next);
     // `local class Point`, as opposed to `local class = 1`
-    if (expect === "local") return (word === "class" && next) || (word === "open" && next === "class");
+    if (expect === "local")
+        return (
+            (word === "class" && next) || (word === "open" && next === "class")
+        );
     if (operand || NAMING.has(expect)) return false;
 
     switch (word) {
@@ -398,7 +420,8 @@ function tokenKeyword(word, state) {
             break;
 
         case "function": {
-            const isLocal = state.expect === "local" || state.expect === "export";
+            const isLocal =
+                state.expect === "local" || state.expect === "export";
             const isNamed = !state.operand;
             if (isNamed && !isLocal) startStatement(state);
             pushContext(state, "function", { isLocal });
@@ -430,7 +453,8 @@ function tokenKeyword(word, state) {
             const { type } = state.context;
             const isExpression = type === "ifexpr";
             if (isExpression || type === "if") popContext(state);
-            if (type === "if" || (isExpression && word === "elseif")) pushContext(state, type);
+            if (type === "if" || (isExpression && word === "elseif"))
+                pushContext(state, type);
             endOperand(state);
             if (word === "elseif") beginCondition(state);
             else state.operand = isExpression;
@@ -489,7 +513,8 @@ function tokenFunctionName(stream, state) {
     const name = stream.current();
 
     if (stream.match(/^\s*[.:]/, false)) {
-        const style = state.expect === "functionName" ? resolve(state, name) : "property";
+        const style =
+            state.expect === "functionName" ? resolve(state, name) : "property";
         state.expect = "functionPath";
         return style;
     }
@@ -501,7 +526,8 @@ function tokenFunctionName(stream, state) {
 
 function tokenOperator(stream, state) {
     const operator = stream.current();
-    const isHead = state.expect === "functionHead" || state.expect === "typeHead";
+    const isHead =
+        state.expect === "functionHead" || state.expect === "typeHead";
 
     if (operator === "<" && isHead) {
         pushContext(state, "type<", { resume: null });
@@ -528,7 +554,8 @@ function tokenPunctuation(ch, state) {
 
         case ",":
             if (state.expect === "localEnd") state.expect = "local";
-            else if (state.expect !== "param" && state.expect !== "for") beginOperand(state);
+            else if (state.expect !== "param" && state.expect !== "for")
+                beginOperand(state);
             break;
 
         case ";":
@@ -537,7 +564,10 @@ function tokenPunctuation(ch, state) {
             break;
 
         case "(":
-            if (state.expect === "functionHead" || state.expect === "functionName") {
+            if (
+                state.expect === "functionHead" ||
+                state.expect === "functionName"
+            ) {
                 pushContext(state, "params");
                 state.expect = "param";
                 break;
@@ -572,7 +602,9 @@ function tokenColon(state) {
             state.type = "operand";
             break;
         case "functionPath":
-            updateContext(state, { vars: { name: "self", next: state.context.vars } });
+            updateContext(state, {
+                vars: { name: "self", next: state.context.vars },
+            });
             break;
         default:
             state.expect = "member";
@@ -581,7 +613,8 @@ function tokenColon(state) {
 
 function closeBracket(ch, state) {
     let context = state.context;
-    while (!BLOCKS.has(context.type) && !OPENERS[ch].has(context.type)) context = context.prev;
+    while (!BLOCKS.has(context.type) && !OPENERS[ch].has(context.type))
+        context = context.prev;
 
     if (context.type === "interpolation" && ch === "}") {
         state.context = context.prev;
@@ -598,7 +631,9 @@ function closeBracket(ch, state) {
         return "meta";
     }
     if (context.type === "params") {
-        updateContext(state, { vars: addNames(state.context.vars, context.pending) });
+        updateContext(state, {
+            vars: addNames(state.context.vars, context.pending),
+        });
         state.expect = "annotation";
     } else if (context.resume) {
         state.type = context.resume;
@@ -628,7 +663,10 @@ function tokenType(stream, state) {
 
     if (stream.match("...")) return "meta";
 
-    if (stream.match(/^(?:->|[|&])/) || (state.type === "operand" && stream.eat("~"))) {
+    if (
+        stream.match(/^(?:->|[|&])/) ||
+        (state.type === "operand" && stream.eat("~"))
+    ) {
         state.type = "operand";
         return "operator";
     }
@@ -652,7 +690,10 @@ function tokenType(stream, state) {
     if (canStart && stream.match(/^[([{]/)) {
         const bracket = stream.current();
         if (state.type === "typeof") {
-            pushContext(state, bracket, { resume: "complete", expect: state.expect });
+            pushContext(state, bracket, {
+                resume: "complete",
+                expect: state.expect,
+            });
             state.type = null;
             beginOperand(state);
         } else {
@@ -689,7 +730,8 @@ function tokenTypeWord(stream, state) {
 
     if (type === "type{") {
         const isModifier = word === "read" || word === "write";
-        if (isModifier && stream.match(/^(?:\s+[a-zA-Z_]|\s*\[)/, false)) return "keyword";
+        if (isModifier && stream.match(/^(?:\s+[a-zA-Z_]|\s*\[)/, false))
+            return "keyword";
         if (stream.match(/^\s*:/, false)) return "property";
     }
 
@@ -718,7 +760,13 @@ CodeMirror.defineMode("luau", function (config) {
             return {
                 basecol: basecol || 0,
                 tokenize: null, // tokenizer for a string or comment that spans lines
-                context: { type: "module", prev: null, depth: 0, vars: null, pending: null },
+                context: {
+                    type: "module",
+                    prev: null,
+                    depth: 0,
+                    vars: null,
+                    pending: null,
+                },
                 expect: null, // the role of the next name or symbol, where position decides it
                 operand: false, // whether the next token has to start an expression
                 type: null, // progress through a type expression, see tokenType
@@ -732,7 +780,9 @@ CodeMirror.defineMode("luau", function (config) {
         },
 
         indent: function (state, textAfter) {
-            const closing = /^\s*(?:(?:end|until|else|elseif)\b|\)|\})/.test(textAfter);
+            const closing = /^\s*(?:(?:end|until|else|elseif)\b|\)|\})/.test(
+                textAfter,
+            );
             const depth = Math.max(state.context.depth - (closing ? 1 : 0), 0);
             return state.basecol + indentUnit * depth;
         },

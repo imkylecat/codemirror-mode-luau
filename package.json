@@ -1,37 +1,39 @@
 {
-  "name": "codemirror-mode-luau",
-  "version": "1.0.10",
-  "description": "",
-  "main": "dist/index.js",
-  "types": "index.d.ts",
-  "keywords": [
-    "lua",
-    "luau",
-    "codemirror"
-  ],
-  "scripts": {
-    "dev": "bun ./demo/index.html",
-    "build": "bun build src/index.js --outfile dist/index.js --format cjs --minify --external codemirror",
-    "prepack": "bun run build"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/imkylecat/codemirror-mode-luau.git"
-  },
-  "author": "imkylecat",
-  "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/imkylecat/codemirror-mode-luau/issues"
-  },
-  "homepage": "https://github.com/imkylecat/codemirror-mode-luau#readme",
-  "files": [
-    "dist",
-    "index.d.ts"
-  ],
-  "peerDependencies": {
-    "codemirror": "^5.0.0"
-  },
-  "devDependencies": {
-    "codemirror": "^5.65.21"
-  }
+    "name": "codemirror-mode-luau",
+    "version": "1.0.10",
+    "description": "",
+    "main": "dist/index.js",
+    "types": "index.d.ts",
+    "keywords": [
+        "lua",
+        "luau",
+        "codemirror"
+    ],
+    "scripts": {
+        "dev": "bun ./demo/index.html",
+        "build": "bun build src/index.js --outfile dist/index.js --format cjs --minify --external codemirror",
+        "format": "oxfmt",
+        "prepack": "bun run build"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/imkylecat/codemirror-mode-luau.git"
+    },
+    "author": "imkylecat",
+    "license": "MIT",
+    "bugs": {
+        "url": "https://github.com/imkylecat/codemirror-mode-luau/issues"
+    },
+    "homepage": "https://github.com/imkylecat/codemirror-mode-luau#readme",
+    "files": [
+        "dist",
+        "index.d.ts"
+    ],
+    "peerDependencies": {
+        "codemirror": "^5.0.0"
+    },
+    "devDependencies": {
+        "codemirror": "^5.65.21",
+        "oxfmt": "^0.84.0"
+    }
 }
