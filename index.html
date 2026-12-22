@@ -183,6 +183,58 @@ end
 
 local reserved = {}
 print(reserved.type, reserved.print)
+
+--=> Attribute lists
+
+@[deprecated { use = "newThing", reason = "too slow" }, native]
+local function oldThing() end
+
+--=> Classes
+
+export class Point
+    public x: number
+    public y: number
+
+    function length(self): number
+        return math.sqrt(self.x * self.x + self.y * self.y)
+    end
+
+    function new(x: number, y: number): Point
+        return Point { x = x, y = y }
+    end
+end
+
+print(class.isinstance(Point.new(3, 4), Point))
+
+--=> Exported values
+
+export local version = "1.0"
+export const TAU = math.pi * 2
+export function init() end
+
+--=> Conditional bindings
+
+if local user = findUser(1) then
+    print(user)
+elseif const guest = findGuest() then
+    print(guest)
+end
+
+while local line = reader:nextLine() do
+    print(line)
+end
+
+--=> Type system
+
+type Account = { read id: number, write secret: string, [string]: unknown }
+type Keys = keyof<Account> | index<Account, "id">
+type NotNil = ~nil
+
+type function optional(t: type)
+    return types.optional(t)
+end
+
+local first = identity<<number>>(1)
 </textarea>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.20/codemirror.min.js"></script>
         <script src="./index.js"></script>
