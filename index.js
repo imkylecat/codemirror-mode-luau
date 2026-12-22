@@ -21,14 +21,20 @@ const RESERVED = wordSet(
     "and break do else elseif end for function if in local not or repeat return then until while"
 );
 const BUILTINS = wordSet(
-    "_G assert collectgarbage error getmetatable ipairs loadstring newproxy next pairs pcall print " +
-        "rawequal rawget rawlen rawset require select setmetatable tonumber tostring type typeof unpack " +
-        "warn xpcall " +
-        "bit32 buffer coroutine debug io math os package string table task utf8 vector " +
-        "game script shared workspace " +
-        "BrickColor CFrame Color3 ColorSequence DateTime Enum Font Instance NumberRange NumberSequence " +
-        "PhysicalProperties Random Ray Rect Region3 TweenInfo UDim UDim2 Vector2 Vector3"
+    "_G _VERSION assert collectgarbage error gcinfo getfenv getmetatable ipairs loadstring newproxy " +
+        "next pairs pcall print rawequal rawget rawlen rawset require select setfenv setmetatable " +
+        "tonumber tostring type typeof unpack warn xpcall " +
+        "bit32 buffer class coroutine debug io math os package string table task types utf8 vector " +
+        "delay elapsedTime game plugin script shared spawn tick time wait workspace " +
+        "Axes BrickColor CFrame Color3 ColorSequence ColorSequenceKeypoint Content DateTime " +
+        "DockWidgetPluginGuiInfo Enum Faces Font Instance NumberRange NumberSequence " +
+        "NumberSequenceKeypoint OverlapParams Path2DControlPoint PathWaypoint PhysicalProperties " +
+        "Random Ray RaycastParams Rect Region3 Region3int16 SharedTable TweenInfo UDim UDim2 " +
+        "Vector2 Vector2int16 Vector3 Vector3int16"
 );
+
+// Values of `state.expect` that make the next word a name, whatever it is.
+const NAMING = wordSet("member param for typeName functionName functionPath className field");
 
 const IDENTIFIER = /^[a-zA-Z_]\w*/;
 const NUMBER =
@@ -36,12 +42,12 @@ const NUMBER =
 const OPERATOR = /^(?:\.\.=?|\/\/=?|[-+*/%^<>=~]=|[-+*/%^<>=~#?&|])/;
 
 // Contexts that hold statements. The module and interpolations are never closed by `end`.
-const BLOCKS = wordSet("module interpolation function if do repeat");
+const BLOCKS = wordSet("module interpolation function class if do repeat");
 const UNCLOSABLE = wordSet("module interpolation");
 const TYPE_BRACKETS = wordSet("type( type[ type{ type<");
-const UNINDENTED = wordSet("interpolation for until ifexpr type<");
+const UNINDENTED = wordSet("interpolation for while until ifexpr type<");
 
-const OPENERS = { ")": wordSet("( params"), "]": wordSet("["), "}": wordSet("{") };
+const OPENERS = { ")": wordSet("( params"), "]": wordSet("[ @["), "}": wordSet("{") };
 const TYPE_OPENERS = { ")": "type(", "]": "type[", "}": "type{", ">": "type<" };
 
 // Contexts and name lists are immutable linked lists: CodeMirror snapshots the state with a
@@ -67,8 +73,8 @@ function updateContext(state, props) {
     state.context = { ...state.context, ...props };
 }
 
-function unwindTo(state, extraType) {
-    while (!BLOCKS.has(state.context.type) && state.context.type !== extraType) popContext(state);
+function unwindTo(state, ...types) {
+    while (!BLOCKS.has(state.context.type) && !types.includes(state.context.type)) popContext(state);
 }
 
 function addNames(list, names) {
@@ -78,6 +84,11 @@ function addNames(list, names) {
 
 function declare(state, name) {
     updateContext(state, { pending: { name, next: state.context.pending } });
+}
+
+function declareInParent(state, name) {
+    const { prev } = state.context;
+    updateContext(state, { prev: { ...prev, vars: { name, next: prev.vars } } });
 }
 
 function commitPending(state) {
@@ -104,6 +115,11 @@ function beginOperand(state) {
 function endOperand(state) {
     state.expect = null;
     state.operand = false;
+}
+
+function beginCondition(state) {
+    state.expect = "condition";
+    state.operand = true;
 }
 
 // A local only comes into scope after its own statement: in `local x = x`, the second x is
@@ -206,6 +222,11 @@ function tokenValue(stream, state) {
         return state.tokenize(stream, state);
     }
 
+    if (stream.match("@[")) {
+        pushContext(state, "@[", { operand: state.operand });
+        return "meta";
+    }
+
     if (stream.match(/^@\w+/)) return "meta";
 
     if (stream.match("...")) {
@@ -214,6 +235,14 @@ function tokenValue(stream, state) {
     }
 
     if (stream.match("::")) {
+        state.type = "operand";
+        return "operator";
+    }
+
+    // Explicit type instantiation: `f<<number>>(1)`.
+    if (stream.match("<<")) {
+        pushContext(state, "type<", { resume: null });
+        pushContext(state, "type<", { resume: "complete" });
         state.type = "operand";
         return "operator";
     }
@@ -231,6 +260,8 @@ function tokenWord(stream, state) {
         return "atom";
     }
     if (RESERVED.has(word)) return tokenKeyword(word, state);
+    if (state.context.type === "@[") return "meta";
+    if (isContextualKeyword(stream, state)) return tokenKeyword(word, state);
 
     switch (state.expect) {
         case "member":
@@ -250,9 +281,14 @@ function tokenWord(stream, state) {
         case "functionName":
         case "functionPath":
             return tokenFunctionName(stream, state);
+        case "className":
+            declareInParent(state, word);
+            state.expect = "classHead";
+            return "def";
+        case "field":
+            state.expect = "annotation";
+            return "property";
     }
-
-    if (isContextualKeyword(stream, state)) return tokenKeyword(word, state);
 
     const { type } = state.context;
     if (type === "{" && state.operand && stream.match(/^\s*=(?!=)/, false)) {
@@ -265,16 +301,33 @@ function tokenWord(stream, state) {
     return resolve(state, word);
 }
 
-// These are ordinary names unless they begin a statement.
+// These are ordinary names unless their position and the word after them say otherwise.
 function isContextualKeyword(stream, state) {
-    if (state.operand) return false;
-    switch (stream.current()) {
+    const { expect, operand } = state;
+    const word = stream.current();
+    const next = stream.match(/^\s+([a-zA-Z_]\w*)/, false)?.[1];
+
+    // `if const x = f() then`
+    if (expect === "condition") return word === "const" && next && !RESERVED.has(next);
+    // `local class Point`, as opposed to `local class = 1`
+    if (expect === "local") return (word === "class" && next) || (word === "open" && next === "class");
+    if (operand || NAMING.has(expect)) return false;
+
+    switch (word) {
+        case "class":
         case "const":
         case "export":
         case "type":
-            return Boolean(stream.match(/^\s+[a-zA-Z_]/, false));
+            return next;
+        case "open":
+            return next === "class";
+        case "extends":
+            return next && expect === "classHead";
+        case "private":
+        case "public":
+            return next && state.context.type === "class";
         case "continue":
-            return Boolean(stream.match(/^\s*(?:$|;|--|[a-zA-Z_])/, false));
+            return next || stream.match(/^\s*(?:$|;|--)/, false);
     }
     return false;
 }
@@ -283,8 +336,26 @@ function tokenKeyword(word, state) {
     switch (word) {
         case "local":
         case "const":
-            startStatement(state);
+            // In a condition, the name belongs to the enclosing `if` or `while`.
+            if (state.expect !== "condition") startStatement(state);
             state.expect = "local";
+            state.operand = false;
+            break;
+
+        case "class":
+            if (state.expect !== "local") startStatement(state);
+            pushContext(state, "class");
+            state.expect = "className";
+            break;
+
+        case "extends":
+            beginOperand(state);
+            break;
+
+        case "private":
+        case "public":
+            startStatement(state);
+            state.expect = "field";
             break;
 
         case "type":
@@ -292,20 +363,32 @@ function tokenKeyword(word, state) {
             state.expect = "typeName";
             break;
 
+        case "export":
+            startStatement(state);
+            state.expect = "export";
+            break;
+
         case "break":
         case "continue":
-        case "export":
             startStatement(state);
             break;
 
+        case "open": // always followed by `class`
+            break;
+
         case "return":
-        case "while":
             startStatement(state);
             state.operand = true;
             break;
 
+        case "while":
+            startStatement(state);
+            pushContext(state, "while");
+            beginCondition(state);
+            break;
+
         case "function": {
-            const isLocal = state.expect === "local";
+            const isLocal = state.expect === "local" || state.expect === "export";
             const isNamed = !state.operand;
             if (isNamed && !isLocal) startStatement(state);
             pushContext(state, "function", { isLocal });
@@ -321,11 +404,12 @@ function tokenKeyword(word, state) {
                 startStatement(state);
                 pushContext(state, "if");
             }
-            beginOperand(state);
+            beginCondition(state);
             break;
 
         case "then":
             unwindTo(state, "ifexpr");
+            commitPending(state);
             endOperand(state);
             state.operand = state.context.type === "ifexpr";
             break;
@@ -338,7 +422,8 @@ function tokenKeyword(word, state) {
             if (isExpression || type === "if") popContext(state);
             if (type === "if" || (isExpression && word === "elseif")) pushContext(state, type);
             endOperand(state);
-            state.operand = isExpression || word === "elseif";
+            if (word === "elseif") beginCondition(state);
+            else state.operand = isExpression;
             break;
         }
 
@@ -349,8 +434,8 @@ function tokenKeyword(word, state) {
             break;
 
         case "do":
-            unwindTo(state, "for");
-            if (state.context.type === "for") {
+            unwindTo(state, "for", "while");
+            if (!BLOCKS.has(state.context.type)) {
                 const { pending } = state.context;
                 popContext(state);
                 pushContext(state, "do", { vars: pending });
@@ -399,8 +484,7 @@ function tokenFunctionName(stream, state) {
         return style;
     }
 
-    const { isLocal, prev } = state.context;
-    if (isLocal) updateContext(state, { prev: { ...prev, vars: { name, next: prev.vars } } });
+    if (state.context.isLocal) declareInParent(state, name);
     state.expect = "functionHead";
     return "def";
 }
@@ -469,7 +553,7 @@ function tokenColon(state) {
         case "for":
             state.type = "operand";
             break;
-        case "returnType":
+        case "annotation":
             state.expect = null;
             state.type = "operand";
             break;
@@ -495,9 +579,13 @@ function closeBracket(ch, state) {
     state.context = context.prev;
     endOperand(state);
 
+    if (context.type === "@[") {
+        state.operand = context.operand;
+        return "meta";
+    }
     if (context.type === "params") {
         updateContext(state, { vars: addNames(state.context.vars, context.pending) });
-        state.expect = "returnType";
+        state.expect = "annotation";
     } else if (context.resume) {
         state.type = context.resume;
         state.expect = context.expect;
@@ -526,7 +614,7 @@ function tokenType(stream, state) {
 
     if (stream.match("...")) return "meta";
 
-    if (stream.match(/^(?:->|[|&])/)) {
+    if (stream.match(/^(?:->|[|&])/) || (state.type === "operand" && stream.eat("~"))) {
         state.type = "operand";
         return "operator";
     }
