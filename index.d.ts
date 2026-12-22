@@ -1,1 +1,2 @@
-declare module "codemirror-mode-luau";
+// Importing the package registers the "luau" mode; it has no exports.
+export {};

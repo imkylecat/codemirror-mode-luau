@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "codemirror-mode-luau",
+      "devDependencies": {
+        "codemirror": "^5.65.21",
+      },
+      "peerDependencies": {
+        "codemirror": "^5.0.0",
+      },
+    },
+  },
+  "packages": {
+    "codemirror": ["codemirror@5.65.21", "", {}, "sha512-6teYk0bA0nR3QP0ihGMoxuKzpl5W80FpnHpBJpgy66NK3cZv5b/d/HY8PnRvfSsCG1MTfr92u2WUl+wT0E40mQ=="],
+  }
+}

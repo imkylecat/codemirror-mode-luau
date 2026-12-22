@@ -2,14 +2,17 @@
   "name": "codemirror-mode-luau",
   "version": "1.0.10",
   "description": "",
-  "main": "index.js",
+  "main": "dist/index.js",
+  "types": "index.d.ts",
   "keywords": [
     "lua",
     "luau",
     "codemirror"
   ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "bun ./demo/index.html",
+    "build": "bun build src/index.js --outfile dist/index.js --format cjs --minify --external codemirror",
+    "prepack": "bun run build"
   },
   "repository": {
     "type": "git",
@@ -22,9 +25,13 @@
   },
   "homepage": "https://github.com/imkylecat/codemirror-mode-luau#readme",
   "files": [
-    "index.js",
-    "index.d.ts",
-    "README.md",
-    "LICENSE"
-  ]
+    "dist",
+    "index.d.ts"
+  ],
+  "peerDependencies": {
+    "codemirror": "^5.0.0"
+  },
+  "devDependencies": {
+    "codemirror": "^5.65.21"
+  }
 }

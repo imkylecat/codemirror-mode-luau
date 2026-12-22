@@ -4,16 +4,6 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>CodeMirror Demo</title>
-        <link
-            rel="stylesheet"
-            href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.20/codemirror.min.css"
-        />
-        <style>
-            .CodeMirror {
-                height: auto;
-                border: 1px solid #ddd;
-            }
-        </style>
     </head>
     <body>
         <textarea id="code" name="code">
@@ -236,16 +226,6 @@ end
 
 local first = identity<<number>>(1)
 </textarea>
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.20/codemirror.min.js"></script>
-        <script src="./index.js"></script>
-        <script>
-            var editor = CodeMirror.fromTextArea(
-                document.getElementById("code"),
-                {
-                    lineNumbers: true,
-                    mode: "luau",
-                }
-            );
-        </script>
+        <script type="module" src="./index.js"></script>
     </body>
 </html>
