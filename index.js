@@ -5,12 +5,13 @@ import CodeMirror from "codemirror";
 //   def         a name where it is declared: locals, parameters, loop variables, functions
 //   variable-2  a reference to a local that is in scope
 //   variable    any other name, i.e. a global
-//   builtin     a global provided by Luau or Roblox
+//   builtin     a global provided by Luau or Roblox, or a member of a standard library
 //   property    a table field, whether accessed or declared
 //   type        a name inside a type expression
 //   atom        true, false, nil
 //   string-2    an interpolated string
 //   meta        attributes and `...`
+//   error       a character that Luau does not allow
 //
 // Punctuation is left unstyled.
 
@@ -20,11 +21,13 @@ const ATOMS = wordSet("true false nil");
 const RESERVED = wordSet(
     "and break do else elseif end for function if in local not or repeat return then until while"
 );
+const LIBRARIES = wordSet(
+    "bit32 buffer class coroutine debug io math os package string table task types utf8 vector"
+);
 const BUILTINS = wordSet(
     "_G _VERSION assert collectgarbage error gcinfo getfenv getmetatable ipairs loadstring newproxy " +
         "next pairs pcall print rawequal rawget rawlen rawset require select setfenv setmetatable " +
         "tonumber tostring type typeof unpack warn xpcall " +
-        "bit32 buffer class coroutine debug io math os package string table task types utf8 vector " +
         "delay elapsedTime game plugin script shared spawn tick time wait workspace " +
         "Axes BrickColor CFrame Color3 ColorSequence ColorSequenceKeypoint Content DateTime " +
         "DockWidgetPluginGuiInfo Enum Faces Font Instance NumberRange NumberSequence " +
@@ -34,7 +37,7 @@ const BUILTINS = wordSet(
 );
 
 // Values of `state.expect` that make the next word a name, whatever it is.
-const NAMING = wordSet("member param for typeName functionName functionPath className field");
+const NAMING = wordSet("member libraryMember param for typeName functionName functionPath className field");
 
 const IDENTIFIER = /^[a-zA-Z_]\w*/;
 const NUMBER =
@@ -104,7 +107,7 @@ function isInScope(state, name) {
 
 function resolve(state, name) {
     if (isInScope(state, name)) return "variable-2";
-    return BUILTINS.has(name) ? "builtin" : "variable";
+    return BUILTINS.has(name) || LIBRARIES.has(name) ? "builtin" : "variable";
 }
 
 function beginOperand(state) {
@@ -158,6 +161,15 @@ function tokenLongBracket(level, style) {
     };
 }
 
+function startString(stream, state) {
+    const opening = stream.match(/^(?:["']|\[(=*)\[)/);
+    if (!opening) return false;
+    const [quote, level] = opening;
+    state.tokenize =
+        level === undefined ? tokenString(quote) : tokenLongBracket(level.length, "string");
+    return true;
+}
+
 function tokenInterpolatedString(stream, state) {
     while (!stream.eol()) {
         if (stream.match(/^\\(?:u\{[^}]*\}|.)/)) continue;
@@ -205,15 +217,8 @@ function tokenValue(stream, state) {
         return "number";
     }
 
-    if (stream.match(/^["']/)) {
+    if (startString(stream, state)) {
         endOperand(state);
-        return tokenString(stream.current())(stream, state);
-    }
-
-    const longString = stream.match(/^\[(=*)\[/);
-    if (longString) {
-        endOperand(state);
-        state.tokenize = tokenLongBracket(longString[1].length, "string");
         return state.tokenize(stream, state);
     }
 
@@ -267,6 +272,9 @@ function tokenWord(stream, state) {
         case "member":
             endOperand(state);
             return "property";
+        case "libraryMember":
+            endOperand(state);
+            return "builtin";
         case "local":
             declare(state, word);
             state.expect = "localEnd";
@@ -298,7 +306,9 @@ function tokenWord(stream, state) {
 
     if (!state.operand && (BLOCKS.has(type) || type === "until")) startStatement(state);
     endOperand(state);
-    return resolve(state, word);
+    const style = resolve(state, word);
+    if (style === "builtin" && LIBRARIES.has(word)) state.expect = "library";
+    return style;
 }
 
 // These are ordinary names unless their position and the word after them say otherwise.
@@ -508,7 +518,8 @@ function tokenOperator(stream, state) {
 function tokenPunctuation(ch, state) {
     switch (ch) {
         case ".":
-            if (state.expect !== "functionPath") state.expect = "member";
+            if (state.expect === "library") state.expect = "libraryMember";
+            else if (state.expect !== "functionPath") state.expect = "member";
             break;
 
         case ":":
@@ -542,6 +553,9 @@ function tokenPunctuation(ch, state) {
         case "]":
         case "}":
             return closeBracket(ch, state);
+
+        default:
+            return "error";
     }
     return null;
 }
@@ -607,9 +621,9 @@ function tokenType(stream, state) {
         return tokenTypeWord(stream, state);
     }
 
-    if (canStart && stream.match(/^["']/)) {
+    if (canStart && startString(stream, state)) {
         state.type = "complete";
-        return tokenString(stream.current())(stream, state);
+        return state.tokenize(stream, state);
     }
 
     if (stream.match("...")) return "meta";
