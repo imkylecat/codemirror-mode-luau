@@ -74,13 +74,6 @@ interface Context {
     readonly resume?: TypeProgress;
 }
 
-interface LuauMode extends CodeMirror.Mode<State> {
-    startState: (basecol?: number) => State;
-    electricInput: RegExp;
-    closeBrackets: string;
-    fold: string;
-}
-
 type Tokenizer = (stream: StringStream, state: State) => Style;
 
 interface State {
@@ -92,13 +85,20 @@ interface State {
     type: TypeProgress;
 }
 
-const ATOMS = new Set("true false nil".split(" "));
-const RESERVED = new Set(
+interface LuauMode extends CodeMirror.Mode<State> {
+    startState: (basecol?: number) => State;
+    electricInput: RegExp;
+    closeBrackets: string;
+    fold: string;
+}
+
+const KEYWORDS = new Set(
     (
         "and break do else elseif end for function if in local not or repeat " +
         "return then until while"
     ).split(" "),
 );
+const ATOMS = new Set("true false nil".split(" "));
 const LIBRARIES = new Set(
     (
         "bit32 buffer class coroutine debug io math os package string table task " +
@@ -300,7 +300,7 @@ CodeMirror.defineMode("luau", (config): LuauMode => ({
             const canStart = isNested || state.type !== "complete";
 
             if (word) {
-                if (canStart && !RESERVED.has(word)) {
+                if (canStart && !KEYWORDS.has(word)) {
                     stream.match(IDENTIFIER);
 
                     if (ATOMS.has(word)) {
@@ -404,7 +404,7 @@ CodeMirror.defineMode("luau", (config): LuauMode => ({
                 return "atom";
             }
 
-            let isKeyword = RESERVED.has(word);
+            let isKeyword = KEYWORDS.has(word);
             if (!isKeyword && state.context.type === "@[") return "meta";
             if (!isKeyword) {
                 const next = stream.match(/^\s+([a-zA-Z_]\w*)/, false)?.[1];
@@ -413,7 +413,7 @@ CodeMirror.defineMode("luau", (config): LuauMode => ({
                     isKeyword =
                         word === "const" &&
                         next !== undefined &&
-                        !RESERVED.has(next);
+                        !KEYWORDS.has(next);
                 } else if (state.expect === "local") {
                     isKeyword =
                         (word === "class" && next !== undefined) ||
@@ -840,7 +840,7 @@ CodeMirror.defineMode("luau", (config): LuauMode => ({
 }));
 
 CodeMirror.registerHelper("hintWords", "luau", [
-    ...RESERVED,
+    ...KEYWORDS,
     ...ATOMS,
     ...LIBRARIES,
     ...BUILTINS,
