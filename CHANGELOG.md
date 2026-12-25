@@ -2,6 +2,12 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.2] - 2026-12-25
+
+### Fixed
+
+- Type errors in projects that expect the import to be untyped, as in 1.0.
+
 ## [1.1.1] - 2026-12-22
 
 ### Added
@@ -267,6 +273,7 @@ Only on GitHub Packages.
 
 - Keywords, strings and comments.
 
+[1.1.2]: https://github.com/imkylecat/codemirror-mode-luau/compare/1.1.1...1.1.2
 [1.1.1]: https://github.com/imkylecat/codemirror-mode-luau/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/imkylecat/codemirror-mode-luau/compare/1.0.10...1.1.0
 [1.0.10]: https://github.com/imkylecat/codemirror-mode-luau/compare/1.0.9...1.0.10
